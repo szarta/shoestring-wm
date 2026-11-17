@@ -99,20 +99,7 @@ impl WlrLayerShellHandler for ShoestringWm {
         }
 
         if had_focus {
-            let active = self.workspaces.active();
-            let pick = loop {
-                let Some(w) = self.workspaces.last_focused(active) else {
-                    break None;
-                };
-                if self.space.elements().any(|el| el == &w) {
-                    break Some(w);
-                }
-                self.workspaces.discard_top_focus(active);
-            };
-            match pick {
-                Some(w) => self.focus_window(&w),
-                None => self.clear_focus(),
-            }
+            self.focus_mru_top_or_clear();
         }
     }
 }

@@ -65,7 +65,7 @@ use smithay::{
         xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
     },
     xwayland::{
-        xwm::{Reorder, ResizeEdge as X11ResizeEdge, XwmId},
+        xwm::{Reorder, ResizeEdge as X11ResizeEdge, WmWindowType, XwmId},
         X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler,
     },
 };
@@ -442,7 +442,19 @@ impl XwmHandler for ShoestringWm {
         });
 
         self.try_apply_window_rules(&window);
-        self.focus_window(&window);
+        // Auto-focus newly mapped windows (focusNew=yes), but let auxiliary
+        // windows — notifications, docks, utility/tooltip/menu popups,
+        // splashes — map *without* yanking keyboard focus from whatever the
+        // user is typing into. Teams notification alerts (via Firefox) and
+        // Clementine's track-change OSD arrive as managed X11 toplevels with a
+        // `_NET_WM_WINDOW_TYPE` that is not Normal/Dialog, and used to steal
+        // focus (and never give it back) mid-keystroke. Native Wayland has no
+        // such toplevels — notifications are layer surfaces — so this only
+        // bites under XWayland. Mirrors Openbox's focusNew behaviour, which
+        // likewise only focuses normal and dialog windows.
+        if window_type_takes_focus(surface.window_type()) {
+            self.focus_window(&window);
+        }
     }
 
     fn mapped_override_redirect_window(&mut self, _xwm: XwmId, surface: X11Surface) {
@@ -456,7 +468,16 @@ impl XwmHandler for ShoestringWm {
 
     fn unmapped_window(&mut self, _xwm: XwmId, surface: X11Surface) {
         if let Some(window) = self.space_element_for_x11(&surface) {
+            // If the window going away held keyboard focus, hand it back to
+            // the active workspace's MRU top so the keyboard doesn't go dead
+            // (e.g. a focused notification/dialog closing). Capture before we
+            // forget the window; focus staying on a layer surface or another
+            // window is left alone.
+            let had_focus = self.focused_window().as_ref() == Some(&window);
             self.forget_x11_window(&window);
+            if had_focus {
+                self.focus_mru_top_or_clear();
+            }
         }
         if !surface.is_override_redirect() {
             let _ = surface.set_mapped(false);
@@ -706,6 +727,18 @@ impl XwmHandler for ShoestringWm {
     }
 }
 
+/// Whether a newly mapped X11 window of this `_NET_WM_WINDOW_TYPE` should
+/// take keyboard focus on map. Only `Normal` and `Dialog` (and an unset type,
+/// which EWMH says to treat as `Normal`) do; everything else — notifications,
+/// docks, menus, tooltips, utility/splash/toolbar windows — maps without
+/// stealing focus from whatever the user is currently typing into.
+fn window_type_takes_focus(ty: Option<WmWindowType>) -> bool {
+    matches!(
+        ty,
+        None | Some(WmWindowType::Normal) | Some(WmWindowType::Dialog)
+    )
+}
+
 /// Send `sig` to `pid`.
 fn signal(pid: i32, sig: libc::c_int) {
     // SAFETY: plain libc process-control call with no memory effects.
@@ -797,5 +830,36 @@ mod tests {
     fn our_own_process_is_not_xwayland() {
         assert!(!is_our_xwayland(std::process::id() as i32));
         assert!(find_xwayland_pid().is_none());
+    }
+
+    #[test]
+    fn only_normal_and_dialog_windows_take_focus_on_map() {
+        // Unset type is treated as Normal per EWMH, and the two genuine
+        // app-window types grab focus.
+        assert!(window_type_takes_focus(None));
+        assert!(window_type_takes_focus(Some(WmWindowType::Normal)));
+        assert!(window_type_takes_focus(Some(WmWindowType::Dialog)));
+
+        // Auxiliary/transient types map without stealing focus — this is the
+        // Teams-notification / Clementine-OSD fix.
+        for ty in [
+            WmWindowType::Notification,
+            WmWindowType::Dock,
+            WmWindowType::Utility,
+            WmWindowType::Toolbar,
+            WmWindowType::Menu,
+            WmWindowType::DropdownMenu,
+            WmWindowType::PopupMenu,
+            WmWindowType::Tooltip,
+            WmWindowType::Splash,
+            WmWindowType::Combo,
+            WmWindowType::Desktop,
+            WmWindowType::Dnd,
+        ] {
+            assert!(
+                !window_type_takes_focus(Some(ty)),
+                "{ty:?} must not steal focus on map"
+            );
+        }
     }
 }

@@ -81,6 +81,11 @@ impl XdgShellHandler for ShoestringWm {
             // Already cleaned up somewhere — nothing to do.
             return;
         };
+        // Did this window own keyboard focus? Capture before we unmap it, so
+        // we can hand focus back to the active workspace's MRU top afterwards
+        // instead of leaving the keyboard pointing at nothing (a layer
+        // surface or another window holding focus stays untouched).
+        let had_focus = self.focused_window().as_ref() == Some(&window);
         // Tell wlr-foreign-toplevel-management taskbars the window is gone.
         crate::foreign_toplevel_mgmt::close_toplevel(self, &window);
         self.space.unmap_elem(&window);
@@ -108,6 +113,9 @@ impl XdgShellHandler for ShoestringWm {
         // A closing player drops out of the space; recompute idle inhibition.
         // Its inhibitor surface dies too, so the dead-surface prune clears it.
         self.refresh_idle_inhibit();
+        if had_focus {
+            self.focus_mru_top_or_clear();
+        }
     }
 
     fn reposition_request(

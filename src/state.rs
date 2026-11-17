@@ -1616,6 +1616,32 @@ impl ShoestringWm {
         crate::foreign_toplevel_mgmt::broadcast_all(self);
     }
 
+    /// Hand keyboard focus to the most-recently-focused still-mapped window
+    /// on the active workspace, or [`clear_focus`] if none remain. Dead and
+    /// off-workspace MRU entries are popped as they're encountered. Shared by
+    /// every path that removes whatever currently held focus — a window
+    /// closing (xdg + X11), a focused layer surface being destroyed, or a
+    /// focused window moving off the active workspace — so the keyboard never
+    /// silently goes nowhere.
+    ///
+    /// [`clear_focus`]: Self::clear_focus
+    pub fn focus_mru_top_or_clear(&mut self) {
+        let active = self.workspaces.active();
+        let pick = loop {
+            let Some(w) = self.workspaces.last_focused(active) else {
+                break None;
+            };
+            if self.space.elements().any(|el| el == &w) {
+                break Some(w);
+            }
+            self.workspaces.discard_top_focus(active);
+        };
+        match pick {
+            Some(w) => self.focus_window(&w),
+            None => self.clear_focus(),
+        }
+    }
+
     /// Find a tracked window by its xdg toplevel surface. Considers both
     /// currently-mapped windows in the space and off-workspace / minimized
     /// windows held in the workspace manager.
@@ -2263,19 +2289,7 @@ impl ShoestringWm {
             // Nothing to refocus — keybind / pointer focus stays put.
             return;
         }
-        let pick = loop {
-            let Some(w) = self.workspaces.last_focused(active) else {
-                break None;
-            };
-            if self.space.elements().any(|el| el == &w) {
-                break Some(w);
-            }
-            self.workspaces.discard_top_focus(active);
-        };
-        match pick {
-            Some(w) => self.focus_window(&w),
-            None => self.clear_focus(),
-        }
+        self.focus_mru_top_or_clear();
     }
 
     /// If `window` is awaiting its initial centering pass and now has a
