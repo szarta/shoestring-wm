@@ -41,6 +41,12 @@ Debian / Ubuntu::
 
     sudo apt install ./shoestring-wm_<version>-1_amd64.deb
 
+That ``.deb`` is built on Ubuntu 24.04. On Ubuntu 26.04 use
+``shoestring-wm_<version>-1_ubuntu26.04_amd64.deb`` instead: some shared
+libraries changed soname between the two releases (``libdisplay-info1``
+became ``libdisplay-info3``), so the 24.04 package's dependencies cannot be
+met on a fresh 26.04 install.
+
 Fedora::
 
     sudo dnf install ./shoestring-wm-<version>-1.x86_64.rpm

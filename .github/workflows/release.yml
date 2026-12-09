@@ -137,6 +137,79 @@ jobs:
             target/sbom/*-sbom.tar.gz
             target/sbom/THIRD_PARTY_LICENSES.txt
 
+  # A second .deb for Ubuntu 26.04. The binary links libraries whose soname
+  # Ubuntu bumps between releases (libdisplay-info .so.1 on 24.04 -> .so.3 on
+  # 26.04), so the 24.04 .deb hard-depends on libdisplay-info1 and a fresh
+  # 26.04 install cannot satisfy it. Building inside a 26.04 container records
+  # 26.04's packages instead. The asset name carries the distro so it doesn't
+  # collide with the 24.04 .deb, whose name stays unchanged.
+  deb-ubuntu-26-04:
+    runs-on: ubuntu-24.04
+    needs: version-check
+    container:
+      image: ubuntu:26.04
+
+    steps:
+      # git for the smithay git dependency; python3-sphinx + make for the
+      # man pages; the rest mirrors the deb job's dev headers.
+      - name: Install system deps
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            build-essential pkg-config git curl ca-certificates \
+            python3-sphinx make \
+            libwayland-dev libxkbcommon-dev \
+            libdrm-dev libgbm-dev libegl-dev \
+            libudev-dev libinput-dev \
+            libseat-dev libdisplay-info-dev libpixman-1-dev \
+            libpam0g-dev \
+            libpipewire-0.3-dev libclang-dev
+
+      - uses: actions/checkout@v5
+
+      - name: Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo + target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build man pages
+        run: make -C docs man
+
+      - name: Build release binaries
+        run: cargo build --workspace --release
+
+      - name: Install SBOM tools
+        run: |
+          cargo install cargo-about --version 0.9.2 --features cli --locked
+          cargo install cargo-cyclonedx --version 0.5.9 --locked
+
+      - name: Generate SBOM and license notices
+        run: scripts/generate-sbom.sh
+
+      - name: Install cargo-deb
+        run: cargo install cargo-deb --locked
+
+      - name: Build .deb
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir -p target/debian
+          cargo deb --no-build -p shoestring-wm \
+            --output "target/debian/shoestring-wm_${version}-1_ubuntu26.04_amd64.deb"
+
+      - name: Upload .deb as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shoestring-wm-deb-ubuntu26.04
+          path: target/debian/*.deb
+
+      # The SBOM and license notices are attached once, by the deb job.
+      - name: Attach .deb to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/debian/*.deb
+
   rpm:
     runs-on: ubuntu-24.04
     needs: version-check
