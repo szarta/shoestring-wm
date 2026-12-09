@@ -575,7 +575,9 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
 /// Convert tight RGBA to an 8-bit grayscale plane (integer Rec. 601 luma),
 /// one output byte per pixel. The alpha channel is ignored.
 fn to_gray(rgba: &[u8]) -> Vec<u8> {
-    rgba.chunks_exact(4)
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
         .map(|px| {
             // Integer Rec. 601 luma: (77 R + 150 G + 29 B) / 256.
             ((77 * px[0] as u32 + 150 * px[1] as u32 + 29 * px[2] as u32) >> 8) as u8
