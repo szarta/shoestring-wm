@@ -132,16 +132,26 @@ resvg = { version = "0.45", default-features = false }
 tracing-tracy = { version = "0.11", optional = true }
 
 # Smithay comes from the maintainer's fork (ADR 0002): upstream pin
-# 95a8e45 plus two multi-GPU renderer fixes that upstream doesn't have
-# yet. One pads cross-GPU shadow buffers to a 256-byte pitch, without
-# which NVIDIA shears client windows rendered on an Intel iGPU. The other
-# stages partial-damage CPU copies at their texture offset. Return to
-# upstream once it carries both. Every Smithay dependency, including
+# 95a8e45 plus fixes on top of it.
+#
+# - Two multi-GPU renderer fixes that upstream doesn't have yet. One pads
+#   cross-GPU shadow buffers to a 256-byte pitch, without which NVIDIA
+#   shears client windows rendered on an Intel iGPU. The other stages
+#   partial-damage CPU copies at their texture offset.
+# - An XWM fix that reparents only framed windows to the root on unmap,
+#   which stops an unmap/reparent loop.
+# - Upstream's XWM WM_STATE fixes, cherry-picked: bf188f25, 7b8ee4cf,
+#   eea66710 and 3a08ff96. They set WM_STATE to Withdrawn on unmap, as
+#   ICCCM 4.1.4 requires. Wine 10 waits for that before it maps a window
+#   again, so without them a Wine window stays unmapped.
+#
+# Return to upstream once it carries the renderer fixes and the pin moves
+# past the cherry-picks. Every Smithay dependency, including
 # crates/wlcs-shoestring, names this same rev, which must stay reachable
-# from the fork's `shoestring-pin-mem-copy` branch.
+# from the fork's `xwm-wm-state-backport` branch.
 [dependencies.smithay]
 git = "https://github.com/szarta/smithay.git"
-rev = "7e107c9375d2d84519019c4e46044ca063c193cb"
+rev = "e2d68bd6cceac64d0009bfc42904ab5124e66757"
 default-features = false
 features = [
     "wayland_frontend",
@@ -151,7 +161,7 @@ features = [
 
 [dependencies.smithay-drm-extras]
 git = "https://github.com/szarta/smithay.git"
-rev = "7e107c9375d2d84519019c4e46044ca063c193cb"
+rev = "e2d68bd6cceac64d0009bfc42904ab5124e66757"
 optional = true
 
 # --- Debian/Ubuntu packaging (cargo-deb) ---------------------------------
@@ -325,6 +335,10 @@ wayland-protocols-wlr = { version = "0.3", features = ["client", "wayland-client
 # zwp_relative_pointer_v1 as a client. Both live behind the `unstable` feature.
 # `staging` adds ext-workspace-v1 for tests/ext_workspace.rs.
 wayland-protocols = { version = "0.32", features = ["client", "unstable", "staging", "wayland-client"] }
+# Used by tests/e2e_headless.rs: drive an X11 client against the WM's
+# XWayland. Smithay's `xwayland` feature already pulls it in, so the
+# dependency tree gains no crate.
+x11rb = "0.13"
 
 # Crates the dependency tree needs patched, vendored under third_party/
 # (ADR 0002); each has a PATCH.md with its provenance and drop condition.

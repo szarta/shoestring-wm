@@ -1100,7 +1100,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shoestring-config"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "regex",
  "serde",
@@ -1110,7 +1110,7 @@ dependencies = [
 
 [[package]]
 name = "shoestring-font"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "fontdue",
  "tracing",
@@ -1118,7 +1118,7 @@ dependencies = [
 
 [[package]]
 name = "shoestring-ipc"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1126,14 +1126,14 @@ dependencies = [
 
 [[package]]
 name = "shoestring-remote"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "flate2",
 ]
 
 [[package]]
 name = "shoestring-wm"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "anyhow",
  "bitflags 2.13.0",
@@ -1192,7 +1192,7 @@ checksum = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/szarta/smithay.git?rev=7e107c9375d2d84519019c4e46044ca063c193cb#7e107c9375d2d84519019c4e46044ca063c193cb"
+source = "git+https://github.com/szarta/smithay.git?rev=e2d68bd6cceac64d0009bfc42904ab5124e66757#e2d68bd6cceac64d0009bfc42904ab5124e66757"
 dependencies = [
  "appendlist",
  "atomic_float",

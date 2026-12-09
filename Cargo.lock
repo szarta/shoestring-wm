@@ -2754,6 +2754,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+ "x11rb",
  "xcursor",
 ]
 
@@ -2840,7 +2841,7 @@ checksum = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/szarta/smithay.git?rev=7e107c9375d2d84519019c4e46044ca063c193cb#7e107c9375d2d84519019c4e46044ca063c193cb"
+source = "git+https://github.com/szarta/smithay.git?rev=e2d68bd6cceac64d0009bfc42904ab5124e66757#e2d68bd6cceac64d0009bfc42904ab5124e66757"
 dependencies = [
  "aliasable",
  "appendlist",
@@ -2915,7 +2916,7 @@ dependencies = [
 [[package]]
 name = "smithay-drm-extras"
 version = "0.1.0"
-source = "git+https://github.com/szarta/smithay.git?rev=7e107c9375d2d84519019c4e46044ca063c193cb#7e107c9375d2d84519019c4e46044ca063c193cb"
+source = "git+https://github.com/szarta/smithay.git?rev=e2d68bd6cceac64d0009bfc42904ab5124e66757#e2d68bd6cceac64d0009bfc42904ab5124e66757"
 dependencies = [
  "drm",
  "libdisplay-info",

@@ -6,8 +6,9 @@
 //! probe), and as a remote viewer would see them, through a real
 //! `shoestring-remote-server` speaking the `shoestring-remote` wire protocol.
 //!
-//! `#[ignore]`: they need Mesa's software EGL and the remote server binary, so
-//! run them with the harness, which builds both binaries first:
+//! `#[ignore]`: they need Mesa's software EGL and the remote server binary (and
+//! the X11 window-state test needs `Xwayland`), so run them with the harness,
+//! which builds both binaries first:
 //!
 //!   scripts/headless-e2e-tests.sh
 //!
@@ -1909,4 +1910,112 @@ fn e2e_large_reply_reaches_a_slow_reader_whole() {
     assert_eq!(reply["type"], "clipboard", "{reply}");
     let got: Vec<u8> = serde_json::from_value(reply["data"].clone()).expect("clipboard bytes");
     assert!(got == data, "the clipboard came back changed");
+}
+
+/// An X11 window that its client withdraws and maps again comes back. Wine 10
+/// does this when it restyles a window, and per ICCCM 4.1.4 it waits for the
+/// WM to set `WM_STATE` to Withdrawn before it maps the window again. A WM
+/// that never does leaves the window unmapped for good.
+#[test]
+#[ignore]
+fn e2e_xwayland_withdrawn_window_maps_again() {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{
+        AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, UnmapNotifyEvent,
+        WindowClass, UNMAP_NOTIFY_EVENT,
+    };
+    use x11rb::wrapper::ConnectionExt as _;
+
+    const X11_TITLE: &str = "shoestring e2e x11 client";
+    const NORMAL: u32 = 1;
+    const WITHDRAWN: u32 = 0;
+
+    let wm = Wm::start();
+    let ready = wm.ipc(json!({"type": "wait_ready", "xwayland": true, "timeout_ms": 10_000}));
+    let display = ready["display"]
+        .as_str()
+        .unwrap_or_else(|| panic!("XWayland did not start: {ready}"));
+    let (conn, screen) = x11rb::connect(Some(display)).expect("connect to XWayland");
+    let root = conn.setup().roots[screen].root;
+    let wm_state = conn
+        .intern_atom(false, b"WM_STATE")
+        .expect("intern WM_STATE")
+        .reply()
+        .expect("WM_STATE atom")
+        .atom;
+
+    let win = conn.generate_id().expect("window id");
+    conn.create_window(
+        x11rb::COPY_DEPTH_FROM_PARENT,
+        win,
+        root,
+        0,
+        0,
+        WINDOW_W as u16,
+        WINDOW_H as u16,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        x11rb::COPY_FROM_PARENT,
+        &CreateWindowAux::new().background_pixel(IDLE & 0x00ff_ffff),
+    )
+    .expect("create window");
+    conn.change_property8(
+        PropMode::REPLACE,
+        win,
+        AtomEnum::WM_NAME,
+        AtomEnum::STRING,
+        X11_TITLE.as_bytes(),
+    )
+    .expect("set WM_NAME");
+
+    let state = || -> Option<u32> {
+        let reply = conn
+            .get_property(false, win, wm_state, wm_state, 0, 2)
+            .ok()?
+            .reply()
+            .ok()?;
+        let first = reply.value32()?.next();
+        first
+    };
+    let listed = || {
+        wm.ipc_ok(json!({"type": "windows"}))["windows"]
+            .as_array()
+            .is_some_and(|ws| ws.iter().any(|w| w["title"] == X11_TITLE))
+    };
+
+    conn.map_window(win).expect("map");
+    conn.flush().expect("flush");
+    wait_for("the X11 window to map", || listed().then_some(()));
+    wait_for("WM_STATE to become Normal", || {
+        (state() == Some(NORMAL)).then_some(())
+    });
+
+    // Withdraw it the ICCCM 4.1.4 way: unmap, then a synthetic UnmapNotify
+    // sent to the root.
+    conn.unmap_window(win).expect("unmap");
+    let withdraw = UnmapNotifyEvent {
+        response_type: UNMAP_NOTIFY_EVENT,
+        sequence: 0,
+        event: root,
+        window: win,
+        from_configure: false,
+    };
+    conn.send_event(
+        false,
+        root,
+        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+        withdraw,
+    )
+    .expect("send the synthetic UnmapNotify");
+    conn.flush().expect("flush");
+    wait_for("the X11 window to leave the window list", || {
+        (!listed()).then_some(())
+    });
+    wait_for("WM_STATE to become Withdrawn", || {
+        (state() == Some(WITHDRAWN)).then_some(())
+    });
+
+    conn.map_window(win).expect("map again");
+    conn.flush().expect("flush");
+    wait_for("the X11 window to map again", || listed().then_some(()));
 }

@@ -195,8 +195,9 @@ jobs:
   # test starts `shoestring-wm --backend headless` on Mesa's software renderer,
   # maps a test client, drives it with injected input and checks pixels, then
   # runs the real shoestring-remote-server and checks what a viewer sees (gate
-  # revocation, reconnect, the session lock, graft of hidden windows). No X
-  # server needed. See scripts/headless-e2e-tests.sh.
+  # revocation, reconnect, the session lock, graft of hidden windows). The WM
+  # starts its own XWayland, which the X11 window-state test drives. See
+  # scripts/headless-e2e-tests.sh.
   e2e:
     runs-on: ubuntu-24.04
 
@@ -204,7 +205,8 @@ jobs:
       - uses: actions/checkout@v5
 
       # Same build deps as `check`, plus Mesa's surfaceless EGL and the DRI
-      # drivers (llvmpipe), which the headless backend renders with.
+      # drivers (llvmpipe), which the headless backend renders with, and
+      # XWayland for the X11 test.
       - name: Install system deps
         run: |
           sudo apt-get update
@@ -216,7 +218,8 @@ jobs:
             libseat-dev libdisplay-info-dev libpixman-1-dev \
             libpam0g-dev \
             libpipewire-0.3-dev libclang-dev \
-            libegl-mesa0 libgl1-mesa-dri
+            libegl-mesa0 libgl1-mesa-dri \
+            xwayland
 
       - name: Toolchain
         uses: dtolnay/rust-toolchain@stable
