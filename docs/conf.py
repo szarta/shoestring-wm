@@ -8,7 +8,7 @@ so there is one place that owns prose documentation.
 project = "shoestring-wm"
 author = "Brandon Arrendondo"
 copyright = "2026, Brandon Arrendondo"
-release = "0.11.1"
+release = "0.11.2"
 version = "0.11"
 
 extensions = []
