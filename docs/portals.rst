@@ -143,6 +143,17 @@ environment directly and the frontend finds it already owning the name. Use
 the **full path**: ``/usr/libexec`` is not on ``$PATH``, so a bare
 ``xdg-desktop-portal-shoestring`` entry fails to spawn.
 
+The systemd user manager and session bus outlive the compositor, so after
+the WM restarts inside one login (an upgrade, a crash, logging out and in
+again) the frontend and the GTK backend would still point at the old,
+dead display. On a real (TTY) session the compositor handles this at
+startup. Once it has pushed ``WAYLAND_DISPLAY``, it runs ``systemctl
+--user try-restart --no-block`` on ``xdg-desktop-portal``,
+``xdg-desktop-portal-gtk`` and ``xdg-desktop-portal-gnome``. That
+restarts only the units already running, so a fresh login is untouched.
+Nested and headless instances skip it. Without systemd it does nothing,
+and you run the recovery below yourself.
+
 If a share does nothing and the backend logs ``connect to wayland (is
 WAYLAND_DISPLAY set?)``, it was activated with a stale environment (e.g.
 before the compositor started). Recover with::

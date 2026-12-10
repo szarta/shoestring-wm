@@ -12,7 +12,9 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer};
 
 use shoestring_wm::state::ShoestringWm;
-use shoestring_wm::{backend, binds, child_reaper, import_systemd_env, metrics};
+use shoestring_wm::{
+    backend, binds, child_reaper, import_systemd_env, metrics, restart_portal_services,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 enum BackendKind {
@@ -292,6 +294,9 @@ fn main() -> Result<()> {
     // Skipped when nested so we don't clobber the host session's environment.
     if state.session_integration {
         import_systemd_env(&["WAYLAND_DISPLAY"]);
+        // Portal services from an earlier compositor in this login still
+        // point at its dead display; restart them against ours.
+        restart_portal_services();
     } else {
         tracing::info!("nested backend: skipping systemd WAYLAND_DISPLAY import");
     }

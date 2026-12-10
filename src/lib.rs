@@ -99,3 +99,50 @@ pub fn import_systemd_env(vars: &[&str]) {
         Err(e) => tracing::warn!(error = %e, "dbus-update-activation-environment failed"),
     }
 }
+
+/// systemd user units for the portal frontend and the backends a
+/// shoestring-wm session routes to (see `resources/shoestring-wm-portals.conf`).
+/// Our own backend is not listed: it is D-Bus-activated without a systemd
+/// unit and exits by itself when its compositor goes away.
+const PORTAL_UNITS: &[&str] = &[
+    "xdg-desktop-portal.service",
+    "xdg-desktop-portal-gtk.service",
+    "xdg-desktop-portal-gnome.service",
+];
+
+/// Restart portal services left over from an earlier compositor in the same
+/// login, so they pick up the new `WAYLAND_DISPLAY`. Call it after
+/// [`import_systemd_env`] has pushed that variable.
+///
+/// The systemd user manager and the session bus outlive the compositor. When
+/// the WM restarts inside one login (an upgrade, a crash, a logout and
+/// login again), the frontend and the GTK backend keep running against
+/// the dead display. The GTK backend then exits, D-Bus re-activates it
+/// before the new compositor is up, and it fails. The frontend stays up,
+/// and its Settings and session calls time out until someone restarts it
+/// by hand.
+///
+/// `try-restart` restarts only units that are already running, so a fresh
+/// login, where nothing has started yet, is left alone. `--no-block` matters:
+/// the compositor's event loop is not running yet, and a restarted backend
+/// connects to it, so waiting for the restart job would stall startup.
+/// A missing `systemctl` (a non-systemd session) or a missing unit is logged
+/// at debug level and otherwise ignored.
+pub fn restart_portal_services() {
+    for unit in PORTAL_UNITS {
+        match std::process::Command::new("systemctl")
+            .args(["--user", "try-restart", "--no-block", unit])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+        {
+            Ok(s) if s.success() => tracing::debug!(unit, "portal unit try-restarted"),
+            // systemctl's exit code 5: the unit is not installed.
+            Ok(s) => tracing::debug!(unit, status = %s, "portal unit not restarted"),
+            Err(e) => {
+                tracing::debug!(error = %e, "systemctl unavailable; not restarting portals");
+                return;
+            }
+        }
+    }
+}
