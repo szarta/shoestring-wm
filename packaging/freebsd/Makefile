@@ -1,6 +1,6 @@
 PORTNAME=	shoestring-wm
 DISTVERSIONPREFIX=	v
-DISTVERSION=	0.11.2
+DISTVERSION=	0.11.3
 CATEGORIES=	x11-wm wayland
 
 MAINTAINER=	barrendo@gmail.com
