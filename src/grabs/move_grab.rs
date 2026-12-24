@@ -40,6 +40,8 @@ pub struct MoveSurfaceGrab {
     /// Set after an edge-cross transfer; cleared when the cursor moves
     /// back inward past [`EDGE_REARM_MARGIN`].
     edge_disarmed: bool,
+    /// Rate-limits the X11 configures this drag sends.
+    x11_throttle: crate::window_ext::X11ConfigureThrottle,
 }
 
 impl MoveSurfaceGrab {
@@ -55,6 +57,7 @@ impl MoveSurfaceGrab {
             initial_window_location,
             last_pointer_x,
             edge_disarmed: false,
+            x11_throttle: Default::default(),
         }
     }
 }
@@ -160,7 +163,11 @@ impl PointerGrab<ShoestringWm> for MoveSurfaceGrab {
         let new_location = self.initial_window_location.to_f64() + delta;
         let rounded = new_location.to_i32_round();
         data.space.map_element(self.window.clone(), rounded, true);
-        crate::window_ext::sync_x11_location(&self.window, rounded);
+        crate::window_ext::configure_x11_throttled(
+            &self.window,
+            &mut self.x11_throttle,
+            Rectangle::new(rounded, self.window.geometry().size),
+        );
 
         let prev_x = self.last_pointer_x;
         let cur_x = event.location.x;
@@ -344,6 +351,7 @@ impl PointerGrab<ShoestringWm> for MoveSurfaceGrab {
     }
 
     fn unset(&mut self, data: &mut ShoestringWm) {
+        crate::window_ext::flush_x11_configure(&self.window, &mut self.x11_throttle);
         data.end_edge_drag();
     }
 }

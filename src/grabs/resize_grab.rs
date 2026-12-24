@@ -57,6 +57,8 @@ pub struct ResizeSurfaceGrab {
     edges: ResizeEdge,
     initial_rect: Rectangle<i32, Logical>,
     last_window_size: Size<i32, Logical>,
+    /// Rate-limits the X11 configures this resize sends.
+    x11_throttle: crate::window_ext::X11ConfigureThrottle,
 }
 
 impl ResizeSurfaceGrab {
@@ -85,6 +87,7 @@ impl ResizeSurfaceGrab {
             edges,
             initial_rect: initial_window_rect,
             last_window_size: initial_window_rect.size,
+            x11_throttle: Default::default(),
         }
     }
 }
@@ -148,11 +151,12 @@ impl PointerGrab<ShoestringWm> for ResizeSurfaceGrab {
                 state.size = Some(self.last_window_size);
             });
             xdg.send_pending_configure();
-        } else if let Some(x11) = self.window.x11_surface() {
+        } else {
             // X11 has no ack/commit dance: tell the client the new geometry
-            // synchronously. Position stays put, only size changes.
+            // directly, at most once per frame. Position stays put, only
+            // size changes.
             let geo = Rectangle::new(self.initial_rect.loc, self.last_window_size);
-            let _ = x11.configure(geo);
+            crate::window_ext::configure_x11_throttled(&self.window, &mut self.x11_throttle, geo);
         }
     }
 
@@ -190,8 +194,8 @@ impl PointerGrab<ShoestringWm> for ResizeSurfaceGrab {
                     };
                 });
             }
-            // X11 already received the final size on the last motion event —
-            // no terminal ack to send.
+            // X11 has no terminal ack; `unset` flushes any size the
+            // throttle held back.
         }
     }
 
@@ -288,7 +292,9 @@ impl PointerGrab<ShoestringWm> for ResizeSurfaceGrab {
         &self.start_data
     }
 
-    fn unset(&mut self, _data: &mut ShoestringWm) {}
+    fn unset(&mut self, _data: &mut ShoestringWm) {
+        crate::window_ext::flush_x11_configure(&self.window, &mut self.x11_throttle);
+    }
 }
 
 /// Per-surface resize state, kept on the surface's data map so commit-time
