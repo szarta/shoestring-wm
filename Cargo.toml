@@ -144,14 +144,16 @@ tracing-tracy = { version = "0.11", optional = true }
 #   eea66710 and 3a08ff96. They set WM_STATE to Withdrawn on unmap, as
 #   ICCCM 4.1.4 requires. Wine 10 waits for that before it maps a window
 #   again, so without them a Wine window stays unmapped.
+# - An XWM fix that queues requests while Xwayland isn't reading its socket.
+#   Without it, a stalled Xwayland freezes the whole session.
 #
 # Return to upstream once it carries the renderer fixes and the pin moves
 # past the cherry-picks. Every Smithay dependency, including
 # crates/wlcs-shoestring, names this same rev, which must stay reachable
-# from the fork's `xwm-wm-state-backport` branch.
+# from the fork's `xwm-nonblocking-writes` branch.
 [dependencies.smithay]
 git = "https://github.com/szarta/smithay.git"
-rev = "e2d68bd6cceac64d0009bfc42904ab5124e66757"
+rev = "488f2d4ebff6e623e92b3f5bf833fe4bf783f7d0"
 default-features = false
 features = [
     "wayland_frontend",
@@ -161,7 +163,7 @@ features = [
 
 [dependencies.smithay-drm-extras]
 git = "https://github.com/szarta/smithay.git"
-rev = "e2d68bd6cceac64d0009bfc42904ab5124e66757"
+rev = "488f2d4ebff6e623e92b3f5bf833fe4bf783f7d0"
 optional = true
 
 # --- Debian/Ubuntu packaging (cargo-deb) ---------------------------------

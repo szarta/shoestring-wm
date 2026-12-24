@@ -7,7 +7,7 @@
 //! `shoestring-remote-server` speaking the `shoestring-remote` wire protocol.
 //!
 //! `#[ignore]`: they need Mesa's software EGL and the remote server binary (and
-//! the X11 window-state test needs `Xwayland`), so run them with the harness,
+//! the X11 tests need `Xwayland`), so run them with the harness,
 //! which builds both binaries first:
 //!
 //!   scripts/headless-e2e-tests.sh
@@ -1912,37 +1912,12 @@ fn e2e_large_reply_reaches_a_slow_reader_whole() {
     assert!(got == data, "the clipboard came back changed");
 }
 
-/// An X11 window that its client withdraws and maps again comes back. Wine 10
-/// does this when it restyles a window, and per ICCCM 4.1.4 it waits for the
-/// WM to set `WM_STATE` to Withdrawn before it maps the window again. A WM
-/// that never does leaves the window unmapped for good.
-#[test]
-#[ignore]
-fn e2e_xwayland_withdrawn_window_maps_again() {
-    use x11rb::connection::Connection;
+/// Create an unmapped X11 toplevel titled `title`.
+fn create_x11_window(conn: &impl x11rb::connection::Connection, root: u32, title: &str) -> u32 {
     use x11rb::protocol::xproto::{
-        AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, UnmapNotifyEvent,
-        WindowClass, UNMAP_NOTIFY_EVENT,
+        AtomEnum, ConnectionExt as _, CreateWindowAux, PropMode, WindowClass,
     };
     use x11rb::wrapper::ConnectionExt as _;
-
-    const X11_TITLE: &str = "shoestring e2e x11 client";
-    const NORMAL: u32 = 1;
-    const WITHDRAWN: u32 = 0;
-
-    let wm = Wm::start();
-    let ready = wm.ipc(json!({"type": "wait_ready", "xwayland": true, "timeout_ms": 10_000}));
-    let display = ready["display"]
-        .as_str()
-        .unwrap_or_else(|| panic!("XWayland did not start: {ready}"));
-    let (conn, screen) = x11rb::connect(Some(display)).expect("connect to XWayland");
-    let root = conn.setup().roots[screen].root;
-    let wm_state = conn
-        .intern_atom(false, b"WM_STATE")
-        .expect("intern WM_STATE")
-        .reply()
-        .expect("WM_STATE atom")
-        .atom;
 
     let win = conn.generate_id().expect("window id");
     conn.create_window(
@@ -1964,9 +1939,43 @@ fn e2e_xwayland_withdrawn_window_maps_again() {
         win,
         AtomEnum::WM_NAME,
         AtomEnum::STRING,
-        X11_TITLE.as_bytes(),
+        title.as_bytes(),
     )
     .expect("set WM_NAME");
+    win
+}
+
+/// An X11 window that its client withdraws and maps again comes back. Wine 10
+/// does this when it restyles a window, and per ICCCM 4.1.4 it waits for the
+/// WM to set `WM_STATE` to Withdrawn before it maps the window again. A WM
+/// that never does leaves the window unmapped for good.
+#[test]
+#[ignore]
+fn e2e_xwayland_withdrawn_window_maps_again() {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{
+        ConnectionExt as _, EventMask, UnmapNotifyEvent, UNMAP_NOTIFY_EVENT,
+    };
+
+    const X11_TITLE: &str = "shoestring e2e x11 client";
+    const NORMAL: u32 = 1;
+    const WITHDRAWN: u32 = 0;
+
+    let wm = Wm::start();
+    let ready = wm.ipc(json!({"type": "wait_ready", "xwayland": true, "timeout_ms": 10_000}));
+    let display = ready["display"]
+        .as_str()
+        .unwrap_or_else(|| panic!("XWayland did not start: {ready}"));
+    let (conn, screen) = x11rb::connect(Some(display)).expect("connect to XWayland");
+    let root = conn.setup().roots[screen].root;
+    let wm_state = conn
+        .intern_atom(false, b"WM_STATE")
+        .expect("intern WM_STATE")
+        .reply()
+        .expect("WM_STATE atom")
+        .atom;
+
+    let win = create_x11_window(&conn, root, X11_TITLE);
 
     let state = || -> Option<u32> {
         let reply = conn
@@ -2018,4 +2027,73 @@ fn e2e_xwayland_withdrawn_window_maps_again() {
     conn.map_window(win).expect("map again");
     conn.flush().expect("flush");
     wait_for("the X11 window to map again", || listed().then_some(()));
+}
+
+/// A process stopped with SIGSTOP. It continues on drop, also when the test
+/// fails: a stopped Xwayland would outlive its WM.
+struct Stopped(i32);
+
+impl Stopped {
+    fn new(pid: i32) -> Self {
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0, "stop {pid}");
+        Stopped(pid)
+    }
+}
+
+impl Drop for Stopped {
+    fn drop(&mut self) {
+        unsafe { libc::kill(self.0, libc::SIGCONT) };
+    }
+}
+
+/// The pid of `parent`'s child process named `name`.
+fn child_named(parent: u32, name: &str) -> Option<i32> {
+    std::fs::read_dir("/proc")
+        .ok()?
+        .flatten()
+        .find_map(|entry| {
+            let pid = entry.file_name().to_str()?.parse().ok()?;
+            let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+            // "pid (comm) state ppid ..."
+            let (comm, rest) = stat.split_once('(')?.1.rsplit_once(')')?;
+            let ppid: u32 = rest.split_whitespace().nth(1)?.parse().ok()?;
+            (comm == name && ppid == parent).then_some(pid)
+        })
+}
+
+/// An Xwayland that stops reading its socket doesn't freeze the WM. Requests
+/// to it are queued, and once it reads again it ends up in the right state.
+#[test]
+#[ignore]
+fn e2e_stalled_xwayland_does_not_block_the_loop() {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::ConnectionExt as _;
+
+    // Each one resizes the window. The socket was full after about 35.
+    const TOGGLES: u32 = 301;
+
+    let wm = Wm::start();
+    let ready = wm.ipc(json!({"type": "wait_ready", "xwayland": true, "timeout_ms": 10_000}));
+    let display = ready["display"]
+        .as_str()
+        .unwrap_or_else(|| panic!("XWayland did not start: {ready}"));
+    let (conn, screen) = x11rb::connect(Some(display)).expect("connect to XWayland");
+    let win = create_x11_window(&conn, conn.setup().roots[screen].root, TITLE);
+    conn.map_window(win).expect("map");
+    conn.flush().expect("flush");
+    let (id, _) = wm.mapped_window();
+
+    let xwayland = child_named(wm.pid(), "Xwayland").expect("find Xwayland");
+    let stopped = Stopped::new(xwayland);
+    for i in 0..TOGGLES {
+        // A blocked WM fails this with a read timeout.
+        wm.ipc_ok(json!({"type": "set_window_maximized", "id": id, "maximized": i % 2 == 0}));
+    }
+    drop(stopped);
+
+    // The last toggle maximized the window.
+    wait_for("the X server to catch up", || {
+        let geometry = conn.get_geometry(win).ok()?.reply().ok()?;
+        (u32::from(geometry.width) == OUTPUT_W).then_some(())
+    });
 }
